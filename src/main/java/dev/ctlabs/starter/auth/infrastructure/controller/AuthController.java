@@ -2,18 +2,23 @@ package dev.ctlabs.starter.auth.infrastructure.controller;
 
 import dev.ctlabs.starter.auth.application.dto.AuthResponse;
 import dev.ctlabs.starter.auth.application.dto.ForgotPasswordRequest;
+import dev.ctlabs.starter.auth.application.dto.LoginRequest;
 import dev.ctlabs.starter.auth.application.dto.LogoutRequest;
 import dev.ctlabs.starter.auth.application.dto.MessageResponse;
-import dev.ctlabs.starter.auth.application.dto.LoginRequest;
 import dev.ctlabs.starter.auth.application.dto.RefreshTokenRequest;
 import dev.ctlabs.starter.auth.application.dto.RegisterRequest;
 import dev.ctlabs.starter.auth.application.dto.ResendVerificationRequest;
 import dev.ctlabs.starter.auth.application.dto.ResetPasswordRequest;
+import dev.ctlabs.starter.auth.application.dto.SocialLoginRequest;
+import dev.ctlabs.starter.auth.application.dto.SocialUserData;
 import dev.ctlabs.starter.auth.application.dto.VerifyEmailRequest;
 import dev.ctlabs.starter.auth.application.dto.VerifyPhoneRequest;
 import dev.ctlabs.starter.auth.application.service.AuthService;
+import dev.ctlabs.starter.auth.application.service.SocialProviderService;
+import dev.ctlabs.starter.auth.infrastructure.service.social.NoOpSocialProviderService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,9 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final SocialProviderService socialProviderService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, ObjectProvider<SocialProviderService> socialProviderService) {
         this.authService = authService;
+        this.socialProviderService = socialProviderService.getIfAvailable(NoOpSocialProviderService::new);
     }
 
     /**
@@ -56,6 +63,21 @@ public class AuthController {
     public ResponseEntity<AuthResponse> login(
             @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
         return ResponseEntity.ok(authService.login(request, servletRequest));
+    }
+
+    /**
+     * Authenticates a user via Social Login (e.g., Google, GitHub).
+     * Uses the configured {@link SocialProviderService} to validate the token and extract user data.
+     *
+     * @param request        The social login request containing provider data.
+     * @param servletRequest The HTTP request.
+     * @return The authentication response containing tokens.
+     */
+    @PostMapping("/social-login")
+    public ResponseEntity<AuthResponse> socialLogin(
+            @Valid @RequestBody SocialLoginRequest request, HttpServletRequest servletRequest) {
+        SocialUserData userData = socialProviderService.exchangeCodeForUserData(request.provider(), request.code());
+        return ResponseEntity.ok(authService.socialLogin(request.provider(), userData, servletRequest));
     }
 
     /**

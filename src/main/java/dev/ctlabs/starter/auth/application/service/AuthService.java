@@ -2,14 +2,15 @@ package dev.ctlabs.starter.auth.application.service;
 
 import dev.ctlabs.starter.auth.application.dto.AuthResponse;
 import dev.ctlabs.starter.auth.application.dto.ForgotPasswordRequest;
+import dev.ctlabs.starter.auth.application.dto.LoginRequest;
 import dev.ctlabs.starter.auth.application.dto.LogoutRequest;
 import dev.ctlabs.starter.auth.application.dto.MessageResponse;
-import dev.ctlabs.starter.auth.application.dto.LoginRequest;
 import dev.ctlabs.starter.auth.application.dto.RefreshTokenRequest;
 import dev.ctlabs.starter.auth.application.dto.RegisterRequest;
 import dev.ctlabs.starter.auth.application.dto.ResendVerificationRequest;
 import dev.ctlabs.starter.auth.application.dto.ResetPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.SessionInfo;
+import dev.ctlabs.starter.auth.application.dto.SocialUserData;
 import dev.ctlabs.starter.auth.application.dto.VerifyEmailRequest;
 import dev.ctlabs.starter.auth.application.dto.VerifyPhoneRequest;
 import dev.ctlabs.starter.auth.autoconfigure.AuthProperties;
@@ -17,10 +18,12 @@ import dev.ctlabs.starter.auth.domain.model.Permission;
 import dev.ctlabs.starter.auth.domain.model.Profile;
 import dev.ctlabs.starter.auth.domain.model.RefreshToken;
 import dev.ctlabs.starter.auth.domain.model.Role;
+import dev.ctlabs.starter.auth.domain.model.SocialAccount;
 import dev.ctlabs.starter.auth.domain.model.User;
 import dev.ctlabs.starter.auth.domain.model.VerificationCode;
 import dev.ctlabs.starter.auth.domain.repository.RefreshTokenRepository;
 import dev.ctlabs.starter.auth.domain.repository.RoleRepository;
+import dev.ctlabs.starter.auth.domain.repository.SocialAccountRepository;
 import dev.ctlabs.starter.auth.domain.repository.UserRepository;
 import dev.ctlabs.starter.auth.domain.repository.VerificationCodeRepository;
 import dev.ctlabs.starter.auth.infrastructure.security.JwtService;
@@ -59,6 +62,7 @@ public class AuthService {
     private final RoleRepository roleRepository;
     private final VerificationCodeRepository verificationCodeRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final SocialAccountRepository socialAccountRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
@@ -95,30 +99,10 @@ public class AuthService {
                 .or(() -> userRepository.findByPhoneNumber(finalIdentifier))
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
-        Map<String, Object> extraClaims = new HashMap<>();
-        extraClaims.put("roles", user.getRoles().stream().map(Role::getName).toList());
-        extraClaims.put(
-                "permissions",
-                user.getRoles().stream()
-                        .flatMap(role -> role.getPermissions().stream())
-                        .map(Permission::getSlug)
-                        .distinct()
-                        .toList());
-        var jwt = jwtService.generateToken(extraClaims, userDetails);
-
-        String rawRefreshToken = UUID.randomUUID().toString();
-        RefreshToken refreshToken = new RefreshToken();
-        refreshToken.setUser(user);
-        refreshToken.setTokenHash(passwordEncoder.encode(rawRefreshToken));
-        refreshToken.setExpiresAt(Instant.now().plus(authProperties.getRefreshToken().getExpiration()));
-        refreshToken.setDeviceInfo(servletRequest.getHeader("User-Agent"));
-        refreshToken.setIpAddress(servletRequest.getRemoteAddr());
-        refreshToken = refreshTokenRepository.save(refreshToken);
-
-        String compositeToken = refreshToken.getId().toString() + ":" + rawRefreshToken;
+        AuthResponse authResponse = generateAuthResponse(user, userDetails, servletRequest);
 
         log.info("User authenticated successfully: {}", identifier);
-        return new AuthResponse(jwt, compositeToken);
+        return authResponse;
     }
 
     /**
@@ -175,7 +159,7 @@ public class AuthService {
 
         boolean isEmailProviderNone =
                 authProperties.getNotifications().getMail().getProvider()
-                == AuthProperties.Notifications.Mail.Provider.NONE;
+                        == AuthProperties.Notifications.Mail.Provider.NONE;
         if (hasEmail && isEmailProviderNone) {
             user.setEmailVerified(true);
         }
@@ -424,7 +408,7 @@ public class AuthService {
             expiration = authProperties.getVerification().getPhoneCodeExpiration();
 
             if (authProperties.getNotifications().getPhone().getProvider()
-                != AuthProperties.Notifications.Phone.Provider.NONE) {
+                    != AuthProperties.Notifications.Phone.Provider.NONE) {
                 phoneService.sendVerificationCode(user.getPhoneNumber(), resetCode);
             }
         }
@@ -574,6 +558,94 @@ public class AuthService {
 
         refreshTokenRepository.delete(token);
         log.info("Session revoked. ID: {}", sessionId);
+    }
+
+    /**
+     * Handles Social Login (e.g. Google, GitHub).
+     * Links the social account to an existing user or creates a new one.
+     *
+     * @param provider The provider name (e.g., "google").
+     * @param userData The user data retrieved from the social provider.
+     * @param request  The HTTP request for metadata.
+     * @return AuthResponse with JWT tokens.
+     */
+    @Transactional
+    public AuthResponse socialLogin(String provider, SocialUserData userData, HttpServletRequest request) {
+        return socialAccountRepository.findByProviderAndProviderId(provider, userData.providerId())
+                .map(socialAccount -> {
+                    log.info("Social login existing user: {}", userData.email());
+                    return generateAuthResponseForSocial(socialAccount.getUser(), request); // Use unified helper
+                })
+                .orElseGet(() -> {
+                    User user = userRepository.findByEmail(userData.email())
+                            .orElseGet(() -> {
+                                log.info("Social login registering new user: {}", userData.email());
+                                User newUser = new User();
+                                newUser.setEmail(userData.email());
+                                newUser.setStatus("active");
+                                newUser.setEmailVerified(true);
+
+                                String defaultRoleName = authProperties.getDefaultRole();
+                                Role defaultRole = roleRepository.findByName(defaultRoleName).orElseGet(() -> {
+                                    Role newRole = new Role();
+                                    newRole.setName(defaultRoleName);
+                                    return roleRepository.save(newRole);
+                                });
+                                newUser.getRoles().add(defaultRole);
+
+                                Profile profile = new Profile();
+                                profile.setFirstName(userData.firstName());
+                                profile.setLastName(userData.lastName());
+                                profile.setAvatarUrl(userData.avatarUrl());
+                                newUser.setProfile(profile);
+                                profile.setUser(newUser);
+
+                                return userRepository.save(newUser);
+                            });
+
+                    SocialAccount socialAccount = new SocialAccount();
+                    socialAccount.setUser(user);
+                    socialAccount.setProvider(provider);
+                    socialAccount.setProviderId(userData.providerId());
+                    socialAccountRepository.save(socialAccount);
+
+                    return generateAuthResponseForSocial(user, request);
+                });
+    }
+
+    private AuthResponse generateAuthResponseForSocial(User user, HttpServletRequest request) {
+        if (!"active".equalsIgnoreCase(user.getStatus())) {
+            throw new IllegalArgumentException("User is not active");
+        }
+        UserDetails userDetails = new org.springframework.security.core.userdetails.User(
+                user.getEmail(), "", true, true, true, true, Collections.emptyList()
+        );
+        return generateAuthResponse(user, userDetails, request);
+    }
+
+    private AuthResponse generateAuthResponse(User user, UserDetails userDetails, HttpServletRequest servletRequest) {
+        Map<String, Object> extraClaims = new HashMap<>();
+        extraClaims.put("roles", user.getRoles().stream().map(Role::getName).toList());
+        extraClaims.put(
+                "permissions",
+                user.getRoles().stream()
+                        .flatMap(role -> role.getPermissions().stream())
+                        .map(Permission::getSlug)
+                        .distinct()
+                        .toList());
+        var jwt = jwtService.generateToken(extraClaims, userDetails);
+
+        String rawRefreshToken = UUID.randomUUID().toString();
+        RefreshToken refreshToken = new RefreshToken();
+        refreshToken.setUser(user);
+        refreshToken.setTokenHash(passwordEncoder.encode(rawRefreshToken));
+        refreshToken.setExpiresAt(Instant.now().plus(authProperties.getRefreshToken().getExpiration()));
+        refreshToken.setDeviceInfo(servletRequest.getHeader("User-Agent"));
+        refreshToken.setIpAddress(servletRequest.getRemoteAddr());
+        refreshToken = refreshTokenRepository.save(refreshToken);
+
+        String compositeToken = refreshToken.getId().toString() + ":" + rawRefreshToken;
+        return new AuthResponse(jwt, compositeToken);
     }
 
     /**

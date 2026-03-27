@@ -11,6 +11,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
+import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
@@ -22,9 +24,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * Auto-configuration for the Auth Starter.
  * Configures JPA, security, and initial administrative user.
  */
-@AutoConfiguration(after = {DataSourceAutoConfiguration.class, HibernateJpaAutoConfiguration.class})
+@AutoConfiguration(
+        after = {DataSourceAutoConfiguration.class, HibernateJpaAutoConfiguration.class},
+        before = {SecurityAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class}
+)
 @EnableConfigurationProperties(AuthProperties.class)
-@ComponentScan(basePackages = "dev.ctlabs.starter.auth")
+@ComponentScan(basePackages = {
+        "dev.ctlabs.starter.auth"
+})
 @EntityScan(basePackages = "dev.ctlabs.starter.auth.domain.model")
 @EnableJpaRepositories(basePackages = "dev.ctlabs.starter.auth.domain.repository")
 @EnableJpaAuditing
