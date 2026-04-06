@@ -9,6 +9,7 @@ import org.springframework.boot.security.autoconfigure.actuate.web.servlet.Manag
 import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -21,6 +22,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import static org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties.BASIC_AUTH_ORDER;
@@ -52,17 +54,33 @@ public class SecurityConfig {
      */
     @Bean
     @Order(BASIC_AUTH_ORDER - 10)
-    @ConditionalOnMissingBean(SecurityFilterChain.class)
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http, AuthenticationProvider authenticationProvider, AuthProperties authProperties)
             throws Exception {
-        String authBaseUrl = authProperties.getBaseUrl();
-        String authPath = "%s%s".formatted(authBaseUrl, "/**");
+        String baseUrl = authProperties.getBaseUrl();
+
+        String[] authPublicEndpoints = {
+                baseUrl + "/login",
+                baseUrl + "/register",
+                baseUrl + "/social-login",
+                baseUrl + "/refresh-token",
+                baseUrl + "/email-verification",
+                baseUrl + "/phone-verification",
+                baseUrl + "/resend-verification",
+                baseUrl + "/forgot-password",
+                baseUrl + "/reset-password"
+        };
+
         String[] publicPaths = authProperties.getPublicPaths().toArray(String[]::new);
 
         http.csrf(AbstractHttpConfigurer::disable)
+                .exceptionHandling(exception -> exception
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
+                )
                 .authorizeHttpRequests(auth -> auth.requestMatchers(
-                                authPath, "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error")
+                                authPublicEndpoints)
+                        .permitAll()
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error", "/actuator/**")
                         .permitAll()
                         .requestMatchers(publicPaths)
                         .permitAll()

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.ctlabs.starter.auth.application.dto.AuthResponse;
 import dev.ctlabs.starter.auth.application.dto.ForgotPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.LoginRequest;
+import dev.ctlabs.starter.auth.application.dto.LogoutRequest;
 import dev.ctlabs.starter.auth.application.dto.RefreshTokenRequest;
 import dev.ctlabs.starter.auth.application.dto.RegisterRequest;
 import dev.ctlabs.starter.auth.application.dto.ResetPasswordRequest;
@@ -25,6 +26,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -430,6 +432,105 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(refreshRequest)))
                 .andExpect(status().isBadRequest());
+    }
+    // </editor-fold>
+
+    // <editor-fold desc="Logout Tests">
+    @Test
+    void logoutShouldReturnOkWhenAuthenticated() throws Exception {
+        var registerRequest = new RegisterRequest("Logout", "User", "logout@test.com", null, "Password123!");
+        mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(registerRequest)));
+
+        var loginRequest = new LoginRequest("logout@test.com", "Password123!");
+        String responseJson = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        var authResponse = objectMapper.readValue(responseJson, AuthResponse.class);
+        var logoutRequest = new LogoutRequest(authResponse.refreshToken());
+
+        mockMvc.perform(post("/api/auth/logout")
+                        .header("Authorization", "Bearer " + authResponse.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(logoutRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Logout successful."));
+
+        var refreshRequest = new RefreshTokenRequest(authResponse.refreshToken());
+        mockMvc.perform(post("/api/auth/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(refreshRequest)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void logoutShouldReturnUnauthorizedWhenNotAuthenticated() throws Exception {
+        var logoutRequest = new LogoutRequest("some-id:some-token");
+
+        mockMvc.perform(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(logoutRequest)))
+                .andExpect(status().isUnauthorized());
+    }
+    // </editor-fold>
+
+    // <editor-fold desc="Me Endpoint Tests">
+    @Test
+    void getMeShouldReturnSummaryWhenAuthenticated() throws Exception {
+        var registerRequest = new RegisterRequest("Me", "Summary", "me.summary@test.com", null, "Password123!");
+        mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(registerRequest)));
+
+        var loginRequest = new LoginRequest("me.summary@test.com", "Password123!");
+        String responseJson = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        var authResponse = objectMapper.readValue(responseJson, AuthResponse.class);
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + authResponse.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("me.summary@test.com"))
+                .andExpect(jsonPath("$.firstName").value("Me"))
+                .andExpect(jsonPath("$.roles").doesNotExist());
+    }
+
+    @Test
+    void getMeShouldReturnFullProfileWhenRequested() throws Exception {
+        var registerRequest = new RegisterRequest("Me", "Full", "me.full@test.com", null, "Password123!");
+        mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(registerRequest)));
+
+        var loginRequest = new LoginRequest("me.full@test.com", "Password123!");
+        String responseJson = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andReturn().getResponse().getContentAsString();
+
+        var authResponse = objectMapper.readValue(responseJson, AuthResponse.class);
+
+        mockMvc.perform(get("/api/auth/me")
+                        .param("full", "true")
+                        .header("Authorization", "Bearer " + authResponse.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("me.full@test.com"))
+                .andExpect(jsonPath("$.roles").isArray())
+                .andExpect(jsonPath("$.roles[0]").value("USER"))
+                .andExpect(jsonPath("$.metadata").isMap())
+                .andExpect(jsonPath("$.createdAt").exists());
+    }
+
+    @Test
+    void getMeShouldReturnUnauthorizedWhenNoToken() throws Exception {
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isUnauthorized());
     }
     // </editor-fold>
 

@@ -29,9 +29,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
         before = {SecurityAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class}
 )
 @EnableConfigurationProperties(AuthProperties.class)
-@ComponentScan(basePackages = {
-        "dev.ctlabs.starter.auth"
-})
+@ComponentScan(
+        basePackages = "dev.ctlabs.starter.auth",
+        excludeFilters = @ComponentScan.Filter(
+                type = org.springframework.context.annotation.FilterType.ANNOTATION,
+                classes = AutoConfiguration.class
+        )
+)
 @EntityScan(basePackages = "dev.ctlabs.starter.auth.domain.model")
 @EnableJpaRepositories(basePackages = "dev.ctlabs.starter.auth.domain.repository")
 @EnableJpaAuditing

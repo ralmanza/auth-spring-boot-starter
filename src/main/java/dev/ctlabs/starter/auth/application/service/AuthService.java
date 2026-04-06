@@ -11,6 +11,8 @@ import dev.ctlabs.starter.auth.application.dto.ResendVerificationRequest;
 import dev.ctlabs.starter.auth.application.dto.ResetPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.SessionInfo;
 import dev.ctlabs.starter.auth.application.dto.SocialUserData;
+import dev.ctlabs.starter.auth.application.dto.UserProfileResponse;
+import dev.ctlabs.starter.auth.application.dto.UserSummaryResponse;
 import dev.ctlabs.starter.auth.application.dto.VerifyEmailRequest;
 import dev.ctlabs.starter.auth.application.dto.VerifyPhoneRequest;
 import dev.ctlabs.starter.auth.autoconfigure.AuthProperties;
@@ -574,10 +576,16 @@ public class AuthService {
         return socialAccountRepository.findByProviderAndProviderId(provider, userData.providerId())
                 .map(socialAccount -> {
                     log.info("Social login existing user: {}", userData.email());
-                    return generateAuthResponseForSocial(socialAccount.getUser(), request); // Use unified helper
+                    User user = socialAccount.getUser();
+                    updateProfileFromSocial(user.getProfile(), userData);
+                    return generateAuthResponseForSocial(user, request);
                 })
                 .orElseGet(() -> {
                     User user = userRepository.findByEmail(userData.email())
+                            .map(existingUser -> {
+                                updateProfileFromSocial(existingUser.getProfile(), userData);
+                                return existingUser;
+                            })
                             .orElseGet(() -> {
                                 log.info("Social login registering new user: {}", userData.email());
                                 User newUser = new User();
@@ -611,6 +619,14 @@ public class AuthService {
 
                     return generateAuthResponseForSocial(user, request);
                 });
+    }
+
+    private void updateProfileFromSocial(Profile profile, SocialUserData userData) {
+        if (profile == null) return;
+
+        if (userData.firstName() != null) profile.setFirstName(userData.firstName());
+        if (userData.lastName() != null) profile.setLastName(userData.lastName());
+        if (userData.avatarUrl() != null) profile.setAvatarUrl(userData.avatarUrl());
     }
 
     private AuthResponse generateAuthResponseForSocial(User user, HttpServletRequest request) {
@@ -688,5 +704,65 @@ public class AuthService {
         vc.setCode(code);
         vc.setExpiresAt(Instant.now().plus(duration));
         verificationCodeRepository.save(vc);
+    }
+
+    /**
+     * Retrieves the profile information for a given user identifier (email or phone number).
+     *
+     * @param identifier The email or phone number of the logged-in user.
+     * @return A UserProfileResponse containing the user's details.
+     */
+    /**
+     * Retrieves a simplified version of the user profile.
+     */
+    @Transactional(readOnly = true)
+    public UserSummaryResponse getUserSummary(String identifier) {
+        User user = userRepository.findByEmail(identifier)
+                .or(() -> userRepository.findByPhoneNumber(identifier))
+                .orElseThrow(() -> new IllegalArgumentException("User not found."));
+
+        Profile profile = user.getProfile();
+        return new UserSummaryResponse(
+                user.getId(),
+                user.getEmail(),
+                profile != null ? profile.getFirstName() : null,
+                profile != null ? profile.getLastName() : null,
+                profile != null ? profile.getAvatarUrl() : null
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public UserProfileResponse getUserProfile(String identifier) {
+        User user = userRepository.findByEmail(identifier)
+                .or(() -> userRepository.findByPhoneNumber(identifier))
+                .orElseThrow(() -> new IllegalArgumentException("User not found."));
+
+        Profile profile = user.getProfile();
+
+        List<String> roles = user.getRoles().stream().map(Role::getName).toList();
+        List<String> permissions = user.getRoles().stream()
+                .flatMap(role -> role.getPermissions().stream())
+                .map(Permission::getSlug)
+                .distinct()
+                .toList();
+
+        List<String> linkedProviders = socialAccountRepository.findAllByUser(user)
+                .stream()
+                .map(SocialAccount::getProvider)
+                .toList();
+
+        return new UserProfileResponse(
+                user.getId(), user.getEmail(), user.getPhoneNumber(),
+                profile != null ? profile.getFirstName() : null,
+                profile != null ? profile.getLastName() : null,
+                profile != null ? profile.getAvatarUrl() : null,
+                user.getStatus(),
+                user.isEmailVerified(),
+                user.isPhoneVerified(),
+                roles,
+                permissions,
+                profile != null ? profile.getMetadata() : Map.of(),
+                linkedProviders,
+                user.getCreatedAt());
     }
 }

@@ -69,7 +69,7 @@ The starter automatically exposes these authentication endpoints:
 ## 📦 Requirements
 
 - Java 17+
-- Spring Boot 3.x / 4.x
+- Spring Boot 4.x
 - PostgreSQL (recommended) or any JPA-compatible database
 
 ## 📄 License
