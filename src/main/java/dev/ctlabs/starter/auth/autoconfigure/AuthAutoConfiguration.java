@@ -1,22 +1,33 @@
 package dev.ctlabs.starter.auth.autoconfigure;
 
+import dev.ctlabs.starter.auth.application.service.AuthService;
 import dev.ctlabs.starter.auth.application.service.UserManagementService;
+import dev.ctlabs.starter.auth.infrastructure.config.AuthJpaConfig;
+import dev.ctlabs.starter.auth.infrastructure.config.MailConfig;
+import dev.ctlabs.starter.auth.infrastructure.config.PhoneConfig;
+import dev.ctlabs.starter.auth.infrastructure.controller.AuthController;
+import dev.ctlabs.starter.auth.infrastructure.config.AuthFlywayConfig;
+import dev.ctlabs.starter.auth.infrastructure.config.SecurityConfig;
+import dev.ctlabs.starter.auth.infrastructure.security.JwtAuthenticationFilter;
+import dev.ctlabs.starter.auth.infrastructure.security.JwtService;
+import dev.ctlabs.starter.auth.infrastructure.security.CustomUserDetailsService;
+import dev.ctlabs.starter.auth.infrastructure.service.EmailService;
+import dev.ctlabs.starter.auth.infrastructure.service.PhoneService;
+import dev.ctlabs.starter.auth.infrastructure.service.social.NoOpSocialProviderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
-import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
 import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.ComponentScan;
-import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
-import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -29,16 +40,23 @@ import org.springframework.security.crypto.password.PasswordEncoder;
         before = {SecurityAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class}
 )
 @EnableConfigurationProperties(AuthProperties.class)
-@ComponentScan(
-        basePackages = "dev.ctlabs.starter.auth",
-        excludeFilters = @ComponentScan.Filter(
-                type = org.springframework.context.annotation.FilterType.ANNOTATION,
-                classes = AutoConfiguration.class
-        )
-)
-@EntityScan(basePackages = "dev.ctlabs.starter.auth.domain.model")
-@EnableJpaRepositories(basePackages = "dev.ctlabs.starter.auth.domain.repository")
-@EnableJpaAuditing
+@AutoConfigurationPackage(basePackages = "dev.ctlabs.starter.auth")
+@Import({
+        SecurityConfig.class,
+        MailConfig.class,
+        PhoneConfig.class,
+        AuthFlywayConfig.class,
+        AuthJpaConfig.class,
+        AuthService.class,
+        UserManagementService.class,
+        AuthController.class,
+        JwtAuthenticationFilter.class,
+        JwtService.class,
+        CustomUserDetailsService.class,
+        EmailService.class,
+        PhoneService.class,
+        EmailService.class
+})
 public class AuthAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(AuthAutoConfiguration.class);
