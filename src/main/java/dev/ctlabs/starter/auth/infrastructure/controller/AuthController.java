@@ -1,6 +1,7 @@
 package dev.ctlabs.starter.auth.infrastructure.controller;
 
 import dev.ctlabs.starter.auth.application.dto.AuthResponse;
+import dev.ctlabs.starter.auth.application.dto.ChangePasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.ForgotPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.LoginRequest;
 import dev.ctlabs.starter.auth.application.dto.LogoutRequest;
@@ -12,6 +13,7 @@ import dev.ctlabs.starter.auth.application.dto.ResetPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.SocialLoginRequest;
 import dev.ctlabs.starter.auth.application.dto.SocialUserData;
 import dev.ctlabs.starter.auth.application.dto.VerifyEmailRequest;
+import dev.ctlabs.starter.auth.application.dto.VerifyPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.VerifyPhoneRequest;
 import dev.ctlabs.starter.auth.application.service.AuthService;
 import dev.ctlabs.starter.auth.application.service.SocialProviderService;
@@ -29,6 +31,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 
 /**
  * REST Controller for authentication operations.
@@ -49,7 +53,7 @@ public class AuthController {
     /**
      * Registers a new user.
      *
-     * @param request The registration request.
+     * @param request        The registration request.
      * @param servletRequest The HTTP request.
      * @return The authentication response.
      */
@@ -89,7 +93,7 @@ public class AuthController {
     /**
      * Refreshes an expired access token.
      *
-     * @param request The refresh token request.
+     * @param request        The refresh token request.
      * @param servletRequest The HTTP request.
      * @return The new authentication response.
      */
@@ -101,7 +105,7 @@ public class AuthController {
     /**
      * Verifies an email address.
      *
-     * @param request The email verification request.
+     * @param request        The email verification request.
      * @param servletRequest The HTTP request.
      * @return The response confirming verification.
      */
@@ -113,7 +117,7 @@ public class AuthController {
     /**
      * Verifies a phone number.
      *
-     * @param request The phone verification request.
+     * @param request        The phone verification request.
      * @param servletRequest The HTTP request.
      * @return The response confirming verification.
      */
@@ -126,7 +130,7 @@ public class AuthController {
      * Resends a verification code to the user.
      * Supports both email and phone number verification.
      *
-     * @param request The resend verification request containing username (email or phone).
+     * @param request        The resend verification request containing username (email or phone).
      * @param servletRequest The HTTP request.
      * @return The response confirming the code has been resent.
      */
@@ -138,7 +142,7 @@ public class AuthController {
     /**
      * Initiates the password reset process.
      *
-     * @param request The forgot password request.
+     * @param request        The forgot password request.
      * @param servletRequest The HTTP request.
      * @return The response indicating the code has been sent.
      */
@@ -150,7 +154,7 @@ public class AuthController {
     /**
      * Resets the user's password.
      *
-     * @param request The reset password request.
+     * @param request        The reset password request.
      * @param servletRequest The HTTP request.
      * @return The response confirming the password reset.
      */
@@ -160,10 +164,37 @@ public class AuthController {
     }
 
     /**
+     * Step 1 of Password Change: Verifies current password.
+     * Returns a token valid for 5 minutes.
+     */
+    @PostMapping("/verify-password")
+    public ResponseEntity<Map<String, String>> verifyPassword(
+            @Valid @RequestBody VerifyPasswordRequest request, HttpServletRequest servletRequest) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String token = authService.verifyCurrentPassword(authentication.getName(), request, servletRequest);
+        return ResponseEntity.ok(Map.of("reauthToken", token));
+    }
+
+    /**
+     * Changes the password for the currently logged-in user.
+     *
+     * @param request        The change password request.
+     * @param servletRequest The HTTP request.
+     * @return The response confirming the password change.
+     */
+    @PostMapping("/change-password")
+    public ResponseEntity<MessageResponse> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request, HttpServletRequest servletRequest) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        UserDetails userDetails = (UserDetails) authentication.getPrincipal();
+        return ResponseEntity.ok(authService.changePassword(userDetails.getUsername(), request, servletRequest));
+    }
+
+    /**
      * Logs out the current user by invalidating the specified refresh token.
      * This only closes the session for the current device.
      *
-     * @param request The logout request containing the refresh token to invalidate.
+     * @param request        The logout request containing the refresh token to invalidate.
      * @param servletRequest The HTTP request.
      * @return The response confirming logout.
      */

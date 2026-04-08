@@ -1,6 +1,7 @@
 package dev.ctlabs.starter.auth.application.service;
 
 import dev.ctlabs.starter.auth.application.dto.AuthResponse;
+import dev.ctlabs.starter.auth.application.dto.ChangePasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.ForgotPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.LoginRequest;
 import dev.ctlabs.starter.auth.application.dto.LogoutRequest;
@@ -14,6 +15,7 @@ import dev.ctlabs.starter.auth.application.dto.SocialUserData;
 import dev.ctlabs.starter.auth.application.dto.UserProfileResponse;
 import dev.ctlabs.starter.auth.application.dto.UserSummaryResponse;
 import dev.ctlabs.starter.auth.application.dto.VerifyEmailRequest;
+import dev.ctlabs.starter.auth.application.dto.VerifyPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.VerifyPhoneRequest;
 import dev.ctlabs.starter.auth.autoconfigure.AuthProperties;
 import dev.ctlabs.starter.auth.domain.model.AuditLog;
@@ -31,7 +33,6 @@ import dev.ctlabs.starter.auth.domain.repository.SocialAccountRepository;
 import dev.ctlabs.starter.auth.domain.repository.UserRepository;
 import dev.ctlabs.starter.auth.domain.repository.VerificationCodeRepository;
 import dev.ctlabs.starter.auth.infrastructure.security.JwtService;
-import org.springframework.security.core.AuthenticationException;
 import dev.ctlabs.starter.auth.infrastructure.service.EmailService;
 import dev.ctlabs.starter.auth.infrastructure.service.PhoneService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,6 +41,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -120,7 +122,7 @@ public class AuthService {
     /**
      * Registers a new user.
      *
-     * @param request The registration request containing user details.
+     * @param request        The registration request containing user details.
      * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} requiring verification.
      */
@@ -220,7 +222,7 @@ public class AuthService {
     /**
      * Verifies a user's email address.
      *
-     * @param request The email verification request containing email and code.
+     * @param request        The email verification request containing email and code.
      * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} confirming verification.
      */
@@ -259,7 +261,7 @@ public class AuthService {
     /**
      * Verifies a user's phone number.
      *
-     * @param request The phone verification request containing phone number and code.
+     * @param request        The phone verification request containing phone number and code.
      * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} confirming verification.
      */
@@ -295,7 +297,7 @@ public class AuthService {
      * The channel (email or phone) must be explicitly specified.
      * Deletes any existing verification code and generates a new one.
      *
-     * @param request The resend verification request containing username and channel.
+     * @param request        The resend verification request containing username and channel.
      * @param servletRequest The HTTP request for metadata.
      * @return A message response confirming the code has been sent.
      */
@@ -388,7 +390,7 @@ public class AuthService {
     /**
      * Initiates the forgot password process.
      *
-     * @param request The forgot password request containing the username.
+     * @param request        The forgot password request containing the username.
      * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} indicating the code has been sent.
      */
@@ -444,8 +446,8 @@ public class AuthService {
     /**
      * Resets the user's password.
      *
-     * @param request The reset password request containing username, code, and new
-     *                password.
+     * @param request        The reset password request containing username, code, and new
+     *                       password.
      * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} confirming the password reset.
      */
@@ -482,9 +484,72 @@ public class AuthService {
     }
 
     /**
+     * Verifies current password and generates a short-lived re-auth token.
+     * First step in password change.
+     */
+    @Transactional
+    public String verifyCurrentPassword(String identifier, VerifyPasswordRequest request, HttpServletRequest servletRequest) {
+        User user = userRepository.findByEmail(identifier)
+                .or(() -> userRepository.findByPhoneNumber(identifier))
+                .orElseThrow(() -> new IllegalArgumentException("User not found."));
+
+        if (!passwordEncoder.matches(request.password(), user.getPassword())) {
+            logAudit(user.getId(), "REAUTH_FAILURE", servletRequest);
+            throw new IllegalArgumentException("Invalid password.");
+        }
+
+        String reauthToken = UUID.randomUUID().toString();
+        createVerificationCode(user, "REAUTH_TOKEN", reauthToken, Duration.ofMinutes(2));
+
+        logAudit(user.getId(), "REAUTH_SUCCESS", servletRequest);
+        return reauthToken;
+    }
+
+    /**
+     * Changes the password for an authenticated user.
+     *
+     * @param identifier     The authenticated user's identifier (email or phone).
+     * @param request        The change password request.
+     * @param servletRequest The HTTP request for metadata.
+     * @return A message response confirming the change.
+     */
+    @Transactional
+    public MessageResponse changePassword(String identifier, ChangePasswordRequest request, HttpServletRequest servletRequest) {
+        User user = userRepository.findByEmail(identifier)
+                .or(() -> userRepository.findByPhoneNumber(identifier))
+                .orElseThrow(() -> new IllegalArgumentException("User not found."));
+
+        if (request.reauthToken() != null && !request.reauthToken().isBlank()) {
+            VerificationCode vc = verificationCodeRepository
+                    .findByUser_IdAndTypeAndCode(user.getId(), "REAUTH_TOKEN", request.reauthToken())
+                    .orElseThrow(() -> new IllegalArgumentException("Invalid or expired re-authentication token."));
+
+            if (vc.getExpiresAt().isBefore(Instant.now())) {
+                throw new IllegalArgumentException("Re-authentication token has expired.");
+            }
+            verificationCodeRepository.delete(vc);
+        } else if (request.currentPassword() != null) {
+            if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+                throw new IllegalArgumentException("Invalid current password.");
+            }
+        } else {
+            throw new IllegalArgumentException("Current password or re-authentication token is required.");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+
+        refreshTokenRepository.deleteByUser_Id(user.getId());
+
+        logAudit(user.getId(), "PASSWORD_CHANGED", servletRequest);
+        log.info("Password changed successfully for user: {}", identifier);
+        return new MessageResponse("Password updated successfully.");
+    }
+
+    /**
      * Refreshes the access token using a refresh token.
      *
-     * @param request The refresh token request.
+     * @param request        The refresh token request.
      * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} containing the new access token.
      */
@@ -707,7 +772,7 @@ public class AuthService {
      * Logs out the user by deleting the specified refresh token.
      * This invalidates only the session associated with the provided refresh token.
      *
-     * @param request The logout request containing the refresh token to invalidate.
+     * @param request        The logout request containing the refresh token to invalidate.
      * @param servletRequest The HTTP request for metadata.
      * @return A message response confirming logout.
      */

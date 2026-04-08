@@ -2,12 +2,14 @@ package dev.ctlabs.starter.auth.infrastructure.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.ctlabs.starter.auth.application.dto.AuthResponse;
+import dev.ctlabs.starter.auth.application.dto.ChangePasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.ForgotPasswordRequest;
 import dev.ctlabs.starter.auth.application.dto.LoginRequest;
 import dev.ctlabs.starter.auth.application.dto.LogoutRequest;
 import dev.ctlabs.starter.auth.application.dto.RefreshTokenRequest;
 import dev.ctlabs.starter.auth.application.dto.RegisterRequest;
 import dev.ctlabs.starter.auth.application.dto.ResetPasswordRequest;
+import dev.ctlabs.starter.auth.application.dto.VerifyPasswordRequest;
 import dev.ctlabs.starter.auth.domain.model.User;
 import dev.ctlabs.starter.auth.domain.repository.UserRepository;
 import dev.ctlabs.starter.auth.domain.repository.VerificationCodeRepository;
@@ -530,6 +532,97 @@ class AuthControllerTest {
     @Test
     void getMeShouldReturnUnauthorizedWhenNoToken() throws Exception {
         mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isUnauthorized());
+    }
+    // </editor-fold>
+
+    // <editor-fold desc="Password Change Tests">
+    @Test
+    void changePasswordShouldSucceedWithCurrentPassword() throws Exception {
+        String email = "change.direct@test.com";
+        String oldPwd = "OldPassword123!";
+        String newPwd = "NewPassword123!";
+
+        var reg = new RegisterRequest("User", "Direct", email, null, oldPwd);
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(reg)));
+
+        var login = new LoginRequest(email, oldPwd);
+        String loginRes = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(login)))
+                .andReturn().getResponse().getContentAsString();
+        var tokens = objectMapper.readValue(loginRes, AuthResponse.class);
+
+        var changeReq = new ChangePasswordRequest(oldPwd, newPwd, null);
+        mockMvc.perform(post("/api/auth/change-password")
+                        .header("Authorization", "Bearer " + tokens.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changeReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Password updated successfully."));
+
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(new LoginRequest(email, newPwd))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void changePasswordShouldSucceedWithReauthToken() throws Exception {
+        String email = "change.step@test.com";
+        String oldPwd = "OldPassword123!";
+        String newPwd = "NewPassword123!";
+
+        var reg = new RegisterRequest("User", "Step", email, null, oldPwd);
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(reg)));
+
+        var login = new LoginRequest(email, oldPwd);
+        String loginRes = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(login)))
+                .andReturn().getResponse().getContentAsString();
+        var tokens = objectMapper.readValue(loginRes, AuthResponse.class);
+
+        var verifyRes = mockMvc.perform(post("/api/auth/verify-password")
+                        .header("Authorization", "Bearer " + tokens.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new VerifyPasswordRequest(oldPwd))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String reauthToken = objectMapper.readTree(verifyRes).get("reauthToken").asText();
+
+        var changeReq = new ChangePasswordRequest(null, newPwd, reauthToken);
+        mockMvc.perform(post("/api/auth/change-password")
+                        .header("Authorization", "Bearer " + tokens.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changeReq)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(new LoginRequest(email, newPwd))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void changePasswordShouldFailWithWrongCurrentPassword() throws Exception {
+        String email = "change.pwd.wrong@test.com";
+        String oldPwd = "OldPassword123!";
+
+        var reg = new RegisterRequest("User", "Wrong", email, null, oldPwd);
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(reg)));
+
+        var login = new LoginRequest(email, oldPwd);
+        String loginRes = mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(login)))
+                .andReturn().getResponse().getContentAsString();
+        var tokens = objectMapper.readValue(loginRes, AuthResponse.class);
+
+        var changeReq = new ChangePasswordRequest("Incorrect", "NewPwd123!", null);
+        mockMvc.perform(post("/api/auth/change-password")
+                        .header("Authorization", "Bearer " + tokens.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changeReq)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void changePasswordShouldReturnUnauthorizedWhenNoToken() throws Exception {
+        var changeReq = new ChangePasswordRequest("old", "new", null);
+        mockMvc.perform(post("/api/auth/change-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changeReq)))
                 .andExpect(status().isUnauthorized());
     }
     // </editor-fold>
