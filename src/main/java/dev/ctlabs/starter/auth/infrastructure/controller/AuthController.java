@@ -50,11 +50,12 @@ public class AuthController {
      * Registers a new user.
      *
      * @param request The registration request.
+     * @param servletRequest The HTTP request.
      * @return The authentication response.
      */
     @PostMapping("/register")
-    public ResponseEntity<MessageResponse> register(@Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.ok(authService.register(request));
+    public ResponseEntity<MessageResponse> register(@Valid @RequestBody RegisterRequest request, HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.register(request, servletRequest));
     }
 
     /**
@@ -89,33 +90,36 @@ public class AuthController {
      * Refreshes an expired access token.
      *
      * @param request The refresh token request.
+     * @param servletRequest The HTTP request.
      * @return The new authentication response.
      */
     @PostMapping("/refresh-token")
-    public ResponseEntity<AuthResponse> refreshToken(@Valid @RequestBody RefreshTokenRequest request) {
-        return ResponseEntity.ok(authService.refreshToken(request));
+    public ResponseEntity<AuthResponse> refreshToken(@Valid @RequestBody RefreshTokenRequest request, HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.refreshToken(request, servletRequest));
     }
 
     /**
      * Verifies an email address.
      *
      * @param request The email verification request.
+     * @param servletRequest The HTTP request.
      * @return The response confirming verification.
      */
     @PostMapping("/email-verification")
-    public ResponseEntity<MessageResponse> verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
-        return ResponseEntity.ok(authService.verifyEmail(request));
+    public ResponseEntity<MessageResponse> verifyEmail(@Valid @RequestBody VerifyEmailRequest request, HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.verifyEmail(request, servletRequest));
     }
 
     /**
      * Verifies a phone number.
      *
      * @param request The phone verification request.
+     * @param servletRequest The HTTP request.
      * @return The response confirming verification.
      */
     @PostMapping("/phone-verification")
-    public ResponseEntity<MessageResponse> verifyPhone(@Valid @RequestBody VerifyPhoneRequest request) {
-        return ResponseEntity.ok(authService.verifyPhone(request));
+    public ResponseEntity<MessageResponse> verifyPhone(@Valid @RequestBody VerifyPhoneRequest request, HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.verifyPhone(request, servletRequest));
     }
 
     /**
@@ -123,33 +127,36 @@ public class AuthController {
      * Supports both email and phone number verification.
      *
      * @param request The resend verification request containing username (email or phone).
+     * @param servletRequest The HTTP request.
      * @return The response confirming the code has been resent.
      */
     @PostMapping("/resend-verification")
-    public ResponseEntity<MessageResponse> resendVerification(@Valid @RequestBody ResendVerificationRequest request) {
-        return ResponseEntity.ok(authService.resendVerification(request));
+    public ResponseEntity<MessageResponse> resendVerification(@Valid @RequestBody ResendVerificationRequest request, HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.resendVerification(request, servletRequest));
     }
 
     /**
      * Initiates the password reset process.
      *
      * @param request The forgot password request.
+     * @param servletRequest The HTTP request.
      * @return The response indicating the code has been sent.
      */
     @PostMapping("/forgot-password")
-    public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        return ResponseEntity.ok(authService.forgotPassword(request));
+    public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request, HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.forgotPassword(request, servletRequest));
     }
 
     /**
      * Resets the user's password.
      *
      * @param request The reset password request.
+     * @param servletRequest The HTTP request.
      * @return The response confirming the password reset.
      */
     @PostMapping("/reset-password")
-    public ResponseEntity<MessageResponse> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
-        return ResponseEntity.ok(authService.resetPassword(request));
+    public ResponseEntity<MessageResponse> resetPassword(@Valid @RequestBody ResetPasswordRequest request, HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.resetPassword(request, servletRequest));
     }
 
     /**
@@ -157,11 +164,12 @@ public class AuthController {
      * This only closes the session for the current device.
      *
      * @param request The logout request containing the refresh token to invalidate.
+     * @param servletRequest The HTTP request.
      * @return The response confirming logout.
      */
     @PostMapping("/logout")
-    public ResponseEntity<MessageResponse> logout(@Valid @RequestBody LogoutRequest request) {
-        return ResponseEntity.ok(authService.logout(request));
+    public ResponseEntity<MessageResponse> logout(@Valid @RequestBody LogoutRequest request, HttpServletRequest servletRequest) {
+        return ResponseEntity.ok(authService.logout(request, servletRequest));
     }
 
     /**

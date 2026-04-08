@@ -16,6 +16,7 @@ import dev.ctlabs.starter.auth.application.dto.UserSummaryResponse;
 import dev.ctlabs.starter.auth.application.dto.VerifyEmailRequest;
 import dev.ctlabs.starter.auth.application.dto.VerifyPhoneRequest;
 import dev.ctlabs.starter.auth.autoconfigure.AuthProperties;
+import dev.ctlabs.starter.auth.domain.model.AuditLog;
 import dev.ctlabs.starter.auth.domain.model.Permission;
 import dev.ctlabs.starter.auth.domain.model.Profile;
 import dev.ctlabs.starter.auth.domain.model.RefreshToken;
@@ -23,12 +24,14 @@ import dev.ctlabs.starter.auth.domain.model.Role;
 import dev.ctlabs.starter.auth.domain.model.SocialAccount;
 import dev.ctlabs.starter.auth.domain.model.User;
 import dev.ctlabs.starter.auth.domain.model.VerificationCode;
+import dev.ctlabs.starter.auth.domain.repository.AuditLogRepository;
 import dev.ctlabs.starter.auth.domain.repository.RefreshTokenRepository;
 import dev.ctlabs.starter.auth.domain.repository.RoleRepository;
 import dev.ctlabs.starter.auth.domain.repository.SocialAccountRepository;
 import dev.ctlabs.starter.auth.domain.repository.UserRepository;
 import dev.ctlabs.starter.auth.domain.repository.VerificationCodeRepository;
 import dev.ctlabs.starter.auth.infrastructure.security.JwtService;
+import org.springframework.security.core.AuthenticationException;
 import dev.ctlabs.starter.auth.infrastructure.service.EmailService;
 import dev.ctlabs.starter.auth.infrastructure.service.PhoneService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -65,6 +68,7 @@ public class AuthService {
     private final VerificationCodeRepository verificationCodeRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final SocialAccountRepository socialAccountRepository;
+    private final AuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
@@ -91,30 +95,37 @@ public class AuthService {
         }
 
         log.info("Login attempt for user: {}", identifier);
-        var authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(identifier, request.password()));
-        var userDetails = (UserDetails) authentication.getPrincipal();
+        try {
+            var authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(identifier, request.password()));
+            var userDetails = (UserDetails) authentication.getPrincipal();
 
-        final String finalIdentifier = identifier;
-        User user = userRepository
-                .findByEmail(finalIdentifier)
-                .or(() -> userRepository.findByPhoneNumber(finalIdentifier))
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+            final String finalIdentifier = identifier;
+            User user = userRepository
+                    .findByEmail(finalIdentifier)
+                    .or(() -> userRepository.findByPhoneNumber(finalIdentifier))
+                    .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
-        AuthResponse authResponse = generateAuthResponse(user, userDetails, servletRequest);
+            logAudit(user.getId(), "LOGIN_SUCCESS", servletRequest);
+            AuthResponse authResponse = generateAuthResponse(user, userDetails, servletRequest);
 
-        log.info("User authenticated successfully: {}", identifier);
-        return authResponse;
+            log.info("User authenticated successfully: {}", identifier);
+            return authResponse;
+        } catch (AuthenticationException e) {
+            logAudit(null, "LOGIN_FAILURE", servletRequest);
+            throw e;
+        }
     }
 
     /**
      * Registers a new user.
      *
      * @param request The registration request containing user details.
+     * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} requiring verification.
      */
     @Transactional
-    public MessageResponse register(RegisterRequest request) {
+    public MessageResponse register(RegisterRequest request, HttpServletRequest servletRequest) {
         String email = request.email() != null ? request.email().trim().toLowerCase() : null;
         boolean hasEmail = email != null && !email.isBlank();
         boolean hasPhone =
@@ -202,6 +213,7 @@ public class AuthService {
         }
 
         log.info("User registered successfully with ID: {}", user.getId());
+        logAudit(user.getId(), "USER_REGISTERED", servletRequest);
         return new MessageResponse("User registered.");
     }
 
@@ -209,10 +221,11 @@ public class AuthService {
      * Verifies a user's email address.
      *
      * @param request The email verification request containing email and code.
+     * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} confirming verification.
      */
     @Transactional
-    public MessageResponse verifyEmail(VerifyEmailRequest request) {
+    public MessageResponse verifyEmail(VerifyEmailRequest request, HttpServletRequest servletRequest) {
         String email = request.email();
         if (email != null) {
             email = email.trim().toLowerCase();
@@ -238,6 +251,7 @@ public class AuthService {
         userRepository.save(user);
         verificationCodeRepository.delete(vc);
 
+        logAudit(user.getId(), "EMAIL_VERIFIED", servletRequest);
         log.info("Email verified successfully for user: {}", email);
         return new MessageResponse("Email verified successfully.");
     }
@@ -246,10 +260,11 @@ public class AuthService {
      * Verifies a user's phone number.
      *
      * @param request The phone verification request containing phone number and code.
+     * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} confirming verification.
      */
     @Transactional
-    public MessageResponse verifyPhone(VerifyPhoneRequest request) {
+    public MessageResponse verifyPhone(VerifyPhoneRequest request, HttpServletRequest servletRequest) {
         User user = userRepository
                 .findByPhoneNumber(request.phoneNumber())
                 .orElseThrow(() -> new IllegalArgumentException("User not found with the provided phone number."));
@@ -270,6 +285,7 @@ public class AuthService {
         userRepository.save(user);
         verificationCodeRepository.delete(vc);
 
+        logAudit(user.getId(), "PHONE_VERIFIED", servletRequest);
         log.info("Phone verified successfully for user: {}", request.phoneNumber());
         return new MessageResponse("Phone verified successfully.");
     }
@@ -280,10 +296,11 @@ public class AuthService {
      * Deletes any existing verification code and generates a new one.
      *
      * @param request The resend verification request containing username and channel.
+     * @param servletRequest The HTTP request for metadata.
      * @return A message response confirming the code has been sent.
      */
     @Transactional
-    public MessageResponse resendVerification(ResendVerificationRequest request) {
+    public MessageResponse resendVerification(ResendVerificationRequest request, HttpServletRequest servletRequest) {
         String identifier = request.username();
         String channel = request.channel();
 
@@ -352,12 +369,14 @@ public class AuthService {
             emailService.sendVerificationEmail(
                     user.getEmail(), profile.getFirstName(), code, displayValue, displayUnit);
 
+            logAudit(user.getId(), "VERIFICATION_RESENT", servletRequest);
             log.info("Email verification code resent to: {}", user.getEmail());
             return new MessageResponse("A new verification code has been sent to your email.");
         } else {
             String code = String.valueOf(new Random().nextInt(900000) + 100000);
             Duration expiration = authProperties.getVerification().getPhoneCodeExpiration();
 
+            logAudit(user.getId(), "VERIFICATION_RESENT", servletRequest);
             createVerificationCode(user, "PHONE_VERIFICATION", code, expiration);
             phoneService.sendVerificationCode(user.getPhoneNumber(), code);
 
@@ -370,10 +389,11 @@ public class AuthService {
      * Initiates the forgot password process.
      *
      * @param request The forgot password request containing the username.
+     * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} indicating the code has been sent.
      */
     @Transactional
-    public MessageResponse forgotPassword(ForgotPasswordRequest request) {
+    public MessageResponse forgotPassword(ForgotPasswordRequest request, HttpServletRequest servletRequest) {
         String identifier = request.username();
         if (identifier != null && identifier.contains("@")) {
             identifier = identifier.trim().toLowerCase();
@@ -417,6 +437,7 @@ public class AuthService {
 
         createVerificationCode(user, "PASSWORD_RESET", resetCode, expiration);
 
+        logAudit(user.getId(), "PASSWORD_RESET_REQUESTED", servletRequest);
         return new MessageResponse("Password reset code sent.");
     }
 
@@ -425,10 +446,11 @@ public class AuthService {
      *
      * @param request The reset password request containing username, code, and new
      *                password.
+     * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} confirming the password reset.
      */
     @Transactional
-    public MessageResponse resetPassword(ResetPasswordRequest request) {
+    public MessageResponse resetPassword(ResetPasswordRequest request, HttpServletRequest servletRequest) {
         String identifier = request.username();
         if (identifier != null && identifier.contains("@")) {
             identifier = identifier.trim().toLowerCase();
@@ -455,6 +477,7 @@ public class AuthService {
 
         refreshTokenRepository.deleteByUser_Id(user.getId());
 
+        logAudit(user.getId(), "PASSWORD_CHANGED", servletRequest);
         return new MessageResponse("Password reset successfully.");
     }
 
@@ -462,10 +485,11 @@ public class AuthService {
      * Refreshes the access token using a refresh token.
      *
      * @param request The refresh token request.
+     * @param servletRequest The HTTP request for metadata.
      * @return An {@link AuthResponse} containing the new access token.
      */
     @Transactional
-    public AuthResponse refreshToken(RefreshTokenRequest request) {
+    public AuthResponse refreshToken(RefreshTokenRequest request, HttpServletRequest servletRequest) {
         String compositeToken = request.refreshToken();
 
         if (compositeToken == null || !compositeToken.contains(":")) {
@@ -516,6 +540,7 @@ public class AuthService {
                         .distinct()
                         .toList());
         String newJwt = jwtService.generateToken(extraClaims, userDetails);
+        logAudit(user.getId(), "TOKEN_REFRESH", servletRequest);
 
         return new AuthResponse(newJwt, null);
     }
@@ -577,13 +602,14 @@ public class AuthService {
                 .map(socialAccount -> {
                     log.info("Social login existing user: {}", userData.email());
                     User user = socialAccount.getUser();
-                    updateProfileFromSocial(user.getProfile(), userData);
+                    updateProfileFromSocial(user.getProfile(), userData, request);
+                    logAudit(user.getId(), "LOGIN_SUCCESS", request);
                     return generateAuthResponseForSocial(user, request);
                 })
                 .orElseGet(() -> {
                     User user = userRepository.findByEmail(userData.email())
                             .map(existingUser -> {
-                                updateProfileFromSocial(existingUser.getProfile(), userData);
+                                updateProfileFromSocial(existingUser.getProfile(), userData, request);
                                 return existingUser;
                             })
                             .orElseGet(() -> {
@@ -617,16 +643,18 @@ public class AuthService {
                     socialAccount.setProviderId(userData.providerId());
                     socialAccountRepository.save(socialAccount);
 
+                    logAudit(user.getId(), "SOCIAL_LOGIN_LINKED", request);
                     return generateAuthResponseForSocial(user, request);
                 });
     }
 
-    private void updateProfileFromSocial(Profile profile, SocialUserData userData) {
+    private void updateProfileFromSocial(Profile profile, SocialUserData userData, HttpServletRequest request) {
         if (profile == null) return;
 
         if (userData.firstName() != null) profile.setFirstName(userData.firstName());
         if (userData.lastName() != null) profile.setLastName(userData.lastName());
         if (userData.avatarUrl() != null) profile.setAvatarUrl(userData.avatarUrl());
+        logAudit(profile.getUser().getId(), "PROFILE_UPDATED_FROM_SOCIAL", request);
     }
 
     private AuthResponse generateAuthResponseForSocial(User user, HttpServletRequest request) {
@@ -664,15 +692,27 @@ public class AuthService {
         return new AuthResponse(jwt, compositeToken);
     }
 
+    private void logAudit(UUID userId, String eventType, HttpServletRequest request) {
+        AuditLog auditLog = new AuditLog();
+        auditLog.setUserId(userId);
+        auditLog.setEventType(eventType);
+        if (request != null) {
+            auditLog.setIpAddress(request.getRemoteAddr());
+            auditLog.setUserAgent(request.getHeader("User-Agent"));
+        }
+        auditLogRepository.save(auditLog);
+    }
+
     /**
      * Logs out the user by deleting the specified refresh token.
      * This invalidates only the session associated with the provided refresh token.
      *
      * @param request The logout request containing the refresh token to invalidate.
+     * @param servletRequest The HTTP request for metadata.
      * @return A message response confirming logout.
      */
     @Transactional
-    public MessageResponse logout(LogoutRequest request) {
+    public MessageResponse logout(LogoutRequest request, HttpServletRequest servletRequest) {
         String compositeToken = request.refreshToken();
 
         if (compositeToken == null || !compositeToken.contains(":")) {
@@ -691,8 +731,10 @@ public class AuthService {
             throw new IllegalArgumentException("Invalid refresh token");
         }
 
+        User user = tokenEntity.getUser();
         refreshTokenRepository.delete(tokenEntity);
 
+        logAudit(user.getId(), "LOGOUT", servletRequest);
         log.info("User logged out successfully. Token ID: {}", tokenId);
         return new MessageResponse("Logout successful.");
     }
