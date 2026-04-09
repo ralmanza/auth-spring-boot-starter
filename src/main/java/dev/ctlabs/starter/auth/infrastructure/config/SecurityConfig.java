@@ -1,6 +1,7 @@
 package dev.ctlabs.starter.auth.infrastructure.config;
 
 import dev.ctlabs.starter.auth.autoconfigure.AuthProperties;
+import dev.ctlabs.starter.auth.infrastructure.security.ClientKeyAuthenticationFilter;
 import dev.ctlabs.starter.auth.infrastructure.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -88,7 +89,8 @@ public class SecurityConfig {
                         .authenticated())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authenticationProvider(authenticationProvider)
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new ClientKeyAuthenticationFilter(authProperties), UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

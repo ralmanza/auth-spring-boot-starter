@@ -72,6 +72,11 @@ public class AuthProperties {
      */
     private Password password = new Password();
 
+    /**
+     * Configuration for API Key based authentication (for trusted apps/mobile).
+     */
+    private ApiKeyAuth apiKeyAuth = new ApiKeyAuth();
+
 
     /**
      * Configuration for JWT access tokens.
@@ -381,5 +386,25 @@ public class AuthProperties {
         private String validationMessage = """
                 Password must be 8-20 characters long, contain at least one digit, \
                 one lowercase, one uppercase letter and no whitespace""";
+    }
+
+    /**
+     * Configuration for API Key authentication.
+     */
+    @Getter
+    @Setter
+    public static class ApiKeyAuth {
+        /**
+         * Whether API Key authentication is enabled. Default: false.
+         */
+        private boolean enabled = false;
+        /**
+         * The HTTP header name to look for the API Key. Default: "X-API-KEY".
+         */
+        private String headerName = "X-API-KEY";
+        /**
+         * List of authorized API keys.
+         */
+        private List<String> authorizedKeys = new ArrayList<>();
     }
 }

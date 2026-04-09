@@ -24,7 +24,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -186,8 +185,7 @@ public class AuthController {
     public ResponseEntity<MessageResponse> changePassword(
             @Valid @RequestBody ChangePasswordRequest request, HttpServletRequest servletRequest) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        UserDetails userDetails = (UserDetails) authentication.getPrincipal();
-        return ResponseEntity.ok(authService.changePassword(userDetails.getUsername(), request, servletRequest));
+        return ResponseEntity.ok(authService.changePassword(authentication.getName(), request, servletRequest));
     }
 
     /**
@@ -216,11 +214,10 @@ public class AuthController {
         if (authentication == null || !authentication.isAuthenticated()) {
             throw new IllegalStateException("User is not authenticated.");
         }
-        UserDetails userDetails = (UserDetails) authentication.getPrincipal();
 
         if (full) {
-            return ResponseEntity.ok(authService.getUserProfile(userDetails.getUsername()));
+            return ResponseEntity.ok(authService.getUserProfile(authentication.getName()));
         }
-        return ResponseEntity.ok(authService.getUserSummary(userDetails.getUsername()));
+        return ResponseEntity.ok(authService.getUserSummary(authentication.getName()));
     }
 }
