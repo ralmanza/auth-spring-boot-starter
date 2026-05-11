@@ -233,6 +233,8 @@ public class AuthService {
             email = email.trim().toLowerCase();
         }
 
+        log.info("Verifying email for user: {}", email);
+
         User user = userRepository
                 .findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("User not found with the provided email."));
@@ -267,6 +269,8 @@ public class AuthService {
      */
     @Transactional
     public MessageResponse verifyPhone(VerifyPhoneRequest request, HttpServletRequest servletRequest) {
+        log.info("Verifying phone for number: {}", request.phoneNumber());
+
         User user = userRepository
                 .findByPhoneNumber(request.phoneNumber())
                 .orElseThrow(() -> new IllegalArgumentException("User not found with the provided phone number."));
@@ -304,6 +308,8 @@ public class AuthService {
     @Transactional
     public MessageResponse resendVerification(ResendVerificationRequest request, HttpServletRequest servletRequest) {
         String identifier = request.username();
+        log.info("Resend verification code requested for: {}", identifier);
+
         String channel = request.channel();
 
         if (identifier == null || identifier.isBlank()) {
@@ -401,6 +407,8 @@ public class AuthService {
             identifier = identifier.trim().toLowerCase();
         }
 
+        log.info("Forgot password request initiated for: {}", identifier);
+
         final String finalIdentifier = identifier;
         User user = userRepository
                 .findByEmail(finalIdentifier)
@@ -440,6 +448,7 @@ public class AuthService {
         createVerificationCode(user, "PASSWORD_RESET", resetCode, expiration);
 
         logAudit(user.getId(), "PASSWORD_RESET_REQUESTED", servletRequest);
+        log.info("Password reset code sent successfully to: {}", identifier);
         return new MessageResponse("Password reset code sent.");
     }
 
@@ -457,6 +466,8 @@ public class AuthService {
         if (identifier != null && identifier.contains("@")) {
             identifier = identifier.trim().toLowerCase();
         }
+
+        log.info("Attempting password reset for user: {}", identifier);
 
         final String finalIdentifier = identifier;
         User user = userRepository
@@ -480,6 +491,7 @@ public class AuthService {
         refreshTokenRepository.deleteByUser_Id(user.getId());
 
         logAudit(user.getId(), "PASSWORD_CHANGED", servletRequest);
+        log.info("Password reset successfully for user: {}", identifier);
         return new MessageResponse("Password reset successfully.");
     }
 
@@ -489,6 +501,8 @@ public class AuthService {
      */
     @Transactional
     public String verifyCurrentPassword(String identifier, VerifyPasswordRequest request, HttpServletRequest servletRequest) {
+        log.info("Verifying current password for user: {}", identifier);
+
         User user = userRepository.findByEmail(identifier)
                 .or(() -> userRepository.findByPhoneNumber(identifier))
                 .orElseThrow(() -> new IllegalArgumentException("User not found."));
@@ -501,6 +515,7 @@ public class AuthService {
         String reauthToken = UUID.randomUUID().toString();
         createVerificationCode(user, "REAUTH_TOKEN", reauthToken, Duration.ofMinutes(2));
 
+        log.info("Password verified successfully, re-auth token generated for user: {}", identifier);
         logAudit(user.getId(), "REAUTH_SUCCESS", servletRequest);
         return reauthToken;
     }
@@ -515,6 +530,8 @@ public class AuthService {
      */
     @Transactional
     public MessageResponse changePassword(String identifier, ChangePasswordRequest request, HttpServletRequest servletRequest) {
+        log.info("Password change attempt for user: {}", identifier);
+
         User user = userRepository.findByEmail(identifier)
                 .or(() -> userRepository.findByPhoneNumber(identifier))
                 .orElseThrow(() -> new IllegalArgumentException("User not found."));
@@ -556,6 +573,8 @@ public class AuthService {
     @Transactional
     public AuthResponse refreshToken(RefreshTokenRequest request, HttpServletRequest servletRequest) {
         String compositeToken = request.refreshToken();
+
+        log.info("Access token refresh requested");
 
         if (compositeToken == null || !compositeToken.contains(":")) {
             throw new IllegalArgumentException("Invalid refresh token format");
@@ -604,9 +623,10 @@ public class AuthService {
                         .map(Permission::getSlug)
                         .distinct()
                         .toList());
+        extraClaims.put("userId", user.getId().toString());
         String newJwt = jwtService.generateToken(extraClaims, userDetails);
         logAudit(user.getId(), "TOKEN_REFRESH", servletRequest);
-
+        log.info("Access token refreshed successfully for user: {}", user.getEmail() != null ? user.getEmail() : user.getPhoneNumber());
         return new AuthResponse(newJwt, null);
     }
 
@@ -619,6 +639,7 @@ public class AuthService {
      */
     @Transactional(readOnly = true)
     public List<SessionInfo> getActiveSessions(UUID userId) {
+        log.info("Fetching active sessions for user ID: {}", userId);
         return refreshTokenRepository.findAllByUser_Id(userId).stream()
                 .filter(token ->
                         token.getRevokedAt() == null && token.getExpiresAt().isAfter(Instant.now()))
@@ -640,6 +661,8 @@ public class AuthService {
      */
     @Transactional
     public void revokeSession(UUID sessionId, UUID userId) {
+        log.info("Revoking session ID: {} for user ID: {}", sessionId, userId);
+
         RefreshToken token = refreshTokenRepository
                 .findById(sessionId)
                 .orElseThrow(() -> new IllegalArgumentException("Session not found"));
@@ -649,7 +672,7 @@ public class AuthService {
         }
 
         refreshTokenRepository.delete(token);
-        log.info("Session revoked. ID: {}", sessionId);
+        log.info("Session ID: {} successfully revoked", sessionId);
     }
 
     /**
@@ -663,6 +686,8 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse socialLogin(String provider, SocialUserData userData, HttpServletRequest request) {
+        log.info("Social login attempt with provider: {} for email: {}", provider, userData.email());
+
         return socialAccountRepository.findByProviderAndProviderId(provider, userData.providerId())
                 .map(socialAccount -> {
                     log.info("Social login existing user: {}", userData.email());
@@ -709,6 +734,7 @@ public class AuthService {
                     socialAccountRepository.save(socialAccount);
 
                     logAudit(user.getId(), "SOCIAL_LOGIN_LINKED", request);
+                    log.info("Social account linked and user authenticated: {}", userData.email());
                     return generateAuthResponseForSocial(user, request);
                 });
     }
@@ -742,6 +768,7 @@ public class AuthService {
                         .map(Permission::getSlug)
                         .distinct()
                         .toList());
+        extraClaims.put("userId", user.getId().toString());
         var jwt = jwtService.generateToken(extraClaims, userDetails);
 
         String rawRefreshToken = UUID.randomUUID().toString();
@@ -780,6 +807,8 @@ public class AuthService {
     public MessageResponse logout(LogoutRequest request, HttpServletRequest servletRequest) {
         String compositeToken = request.refreshToken();
 
+        log.info("Logout attempt with refresh token");
+
         if (compositeToken == null || !compositeToken.contains(":")) {
             throw new IllegalArgumentException("Invalid refresh token format");
         }
@@ -800,7 +829,6 @@ public class AuthService {
         refreshTokenRepository.delete(tokenEntity);
 
         logAudit(user.getId(), "LOGOUT", servletRequest);
-        log.info("User logged out successfully. Token ID: {}", tokenId);
         return new MessageResponse("Logout successful.");
     }
 
@@ -824,6 +852,8 @@ public class AuthService {
      */
     @Transactional(readOnly = true)
     public UserSummaryResponse getUserSummary(String identifier) {
+        log.info("Fetching user summary for identifier: {}", identifier);
+
         User user = userRepository.findByEmail(identifier)
                 .or(() -> userRepository.findByPhoneNumber(identifier))
                 .orElseThrow(() -> new IllegalArgumentException("User not found."));
@@ -840,6 +870,8 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public UserProfileResponse getUserProfile(String identifier) {
+        log.info("Fetching full user profile for identifier: {}", identifier);
+
         User user = userRepository.findByEmail(identifier)
                 .or(() -> userRepository.findByPhoneNumber(identifier))
                 .orElseThrow(() -> new IllegalArgumentException("User not found."));

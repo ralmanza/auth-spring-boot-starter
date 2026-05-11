@@ -10,7 +10,7 @@
     </parent>
     <groupId>dev.ctlabs</groupId>
     <artifactId>auth-spring-boot-starter</artifactId>
-    <version>0.2.0</version>
+    <version>0.3.0</version>
     <name>CTLabs Auth Spring Boot Starter</name>
     <description>Production-ready authentication and authorization starter for Spring Boot applications with JWT, email/phone verification, RBAC, and multi-provider support</description>
     <url>https://github.com/ctlabs-dev/auth-spring-boot-starter</url>

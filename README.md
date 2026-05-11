@@ -24,13 +24,13 @@ A production-ready Spring Boot Starter that provides complete JWT authentication
 <dependency>
     <groupId>dev.ctlabs</groupId>
     <artifactId>auth-spring-boot-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
 **Gradle**
 ```groovy
-implementation 'dev.ctlabs:auth-spring-boot-starter:0.1.0'
+implementation 'dev.ctlabs:auth-spring-boot-starter:0.3.0'
 ```
 
 ### 2. Configure
@@ -45,9 +45,6 @@ spring.datasource.password=your_password
 
 ctlabs.auth.jwt.secret-key=${JWT_SECRET_KEY:long_and_secure_secret_key}
 
-# Exclude default Spring Security config for compatibility
-spring.autoconfigure.exclude=org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration
-
 ```
 
 ### 3. Use
@@ -55,14 +52,18 @@ spring.autoconfigure.exclude=org.springframework.boot.security.autoconfigure.web
 The starter automatically exposes these authentication endpoints:
 
 - `POST /api/auth/register` - Register new user
-- `POST /api/auth/login` - Login
+- `POST /api/auth/login` - Login with credentials
+- `POST /api/auth/social-login` - Social Login (Google, GitHub, etc.)
 - `POST /api/auth/refresh-token` - Refresh access token
 - `POST /api/auth/logout` - Logout (current device)
+- `GET /api/auth/me` - Get current user profile/summary
 - `POST /api/auth/email-verification` - Verify email with code
 - `POST /api/auth/phone-verification` - Verify phone with code
 - `POST /api/auth/resend-verification` - Resend verification code
 - `POST /api/auth/forgot-password` - Request password reset
 - `POST /api/auth/reset-password` - Reset password with code
+- `POST /api/auth/verify-password` - Verify current password (re-auth)
+- `POST /api/auth/change-password` - Change password
 
 **For complete guides, configuration options, and examples, visit [docs.ctlabs.dev](https://docs.ctlabs.dev)**
 

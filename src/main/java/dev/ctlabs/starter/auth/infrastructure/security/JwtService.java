@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.util.Date;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Service for JWT (JSON Web Token) operations.
@@ -41,6 +42,29 @@ public class JwtService {
                         System.currentTimeMillis() + authProperties.getJwt().getExpiration().toMillis()))
                 .signWith(getSignInKey())
                 .compact();
+    }
+
+    /**
+     * Extracts the subject from a JWT token.
+     *
+     * @param token The JWT token.
+     * @return The subject.
+     */
+    public String extractSubject(String token) {
+        return extractClaim(token, Claims::getSubject);
+    }
+
+    /**
+     * Extracts a specific claim from a JWT token.
+     *
+     * @param token          The JWT token.
+     * @param claimsResolver The resolver function.
+     * @param <T>            The type of the claim.
+     * @return The claim.
+     */
+    public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
+        final Claims claims = extractAllClaims(token);
+        return claimsResolver.apply(claims);
     }
 
     /**

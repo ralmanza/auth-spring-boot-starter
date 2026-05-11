@@ -1,2 +1,3 @@
 dev.ctlabs.starter.auth.autoconfigure.AuthAutoConfiguration
 dev.ctlabs.starter.auth.infrastructure.config.SecurityConfig
+dev.ctlabs.starter.auth.infrastructure.config.AuthWebConfig
